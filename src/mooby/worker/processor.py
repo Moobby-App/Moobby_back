@@ -9,7 +9,7 @@ import os
 import re
 import unicodedata
 from typing import Any, Callable, Literal, Mapping, Sequence
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from psycopg import Connection
 
@@ -26,6 +26,7 @@ from mooby.db.source_reader import (
 from mooby.worker.embedding import embed_event
 from mooby.worker.classifier import ClassifierAdapter, ModelArtifactError, ModelPrediction
 from mooby.worker.event_persistence import DraftEvent
+from mooby.worker.source_identity import source_event_id, canonical_post_url
 from mooby.worker.event_fields import (
     EVIDENCE_QUOTE_RULES_VERSION,
     EVENT_TIME_RULES_VERSION,
@@ -445,6 +446,10 @@ def _build_draft_event(
         return None, "source_platform_unsupported"
     if not isinstance(snapshot.canonical_url, str) or not snapshot.canonical_url.startswith("https://"):
         return None, "source_url_invalid"
+    try:
+        canonical_post_url(snapshot.canonical_url)
+    except ValueError:
+        return None, "source_url_invalid"
     if (
         not isinstance(snapshot.published_at, datetime)
         or snapshot.published_at.tzinfo is None
@@ -500,10 +505,7 @@ def _build_draft_event(
         return None, "evidence_quote_unresolved"
 
     return DraftEvent(
-        event_id=uuid5(
-            NAMESPACE_URL,
-            f"mooby-event-draft:{snapshot.snapshot_id}:{pipeline_version}",
-        ),
+        event_id=source_event_id(snapshot.canonical_url),
         source_snapshot_id=snapshot.snapshot_id,
         raw_content_id=snapshot.raw_content_id,
         pipeline_version=pipeline_version,
@@ -545,6 +547,9 @@ def _prediction_metadata(prediction: ModelPrediction) -> dict[str, Any]:
         "model_version": prediction.model_version,
         "artifact_sha256": prediction.artifact_sha256,
         "model_label": getattr(prediction, "model_label", None) or prediction.label,
+        "raw_score": getattr(prediction, "raw_score", None),
+        "decision_threshold": getattr(prediction, "decision_threshold", None),
+        "veto_applied": getattr(prediction, "veto_applied", None),
     }
 
 
@@ -558,6 +563,7 @@ def process_snapshot(
     station_catalog: Sequence[StationReference] | None = None,
     station_catalog_loader: Callable[[], Sequence[StationReference]] | None = None,
     path_catalog_loader: Callable[[date], Sequence[OrderedPathReference]] | None = None,
+    historical_replay: bool = False,
 ) -> ProcessingOutcome:
     """Classify and prepare a publication-ready draft after trusted source read.
 
@@ -572,6 +578,7 @@ def process_snapshot(
         "location_rules_version": LOCATION_RULES_VERSION,
         "draft_event_rules_version": DRAFT_EVENT_RULES_VERSION,
         "model_artifacts": classifier.artifact_manifest,
+        "historical_replay": historical_replay,
     }
 
     published_at = snapshot.published_at
@@ -619,7 +626,7 @@ def process_snapshot(
     if basis not in settings.trusted_publication_bases:
         return _reason("skipped", "publication_timestamp_basis_invalid", "time_gate", metadata)
 
-    if published_utc < now_utc - INTAKE_WINDOW:
+    if not historical_replay and published_utc < now_utc - INTAKE_WINDOW:
         return _reason("skipped", "publication_timestamp_outside_window", "time_gate", metadata)
 
     if not isinstance(snapshot.raw_text, str) or not snapshot.raw_text.strip():
@@ -629,7 +636,8 @@ def process_snapshot(
     matched_keywords = [
         keyword for keyword in KEYWORDS if contains_keyword(normalized, keyword)
     ]
-    if not matched_keywords:
+    metadata['keyword_prefilter_enabled'] = getattr(classifier, 'uses_keyword_prefilter', True)
+    if not matched_keywords and metadata['keyword_prefilter_enabled']:
         metadata["keyword_matches"] = []
         return _reason(
             "skipped",
@@ -704,7 +712,9 @@ def process_snapshot(
     metadata["thresholds"] = ({"relevance": thresholds.relevance,
                                "severity": thresholds.severity} if uses_thresholds else None)
     metadata["classification_policy"] = (
-        "probability_thresholds" if uses_thresholds else "hybrid_predict_labels_no_probabilities"
+        "probability_thresholds" if uses_thresholds else (
+            'binary_threshold_and_veto_then_severity' if not metadata['keyword_prefilter_enabled']
+            else 'hybrid_predict_labels_no_probabilities')
     )
     try:
         relevance = classifier.predict_relevance(snapshot.raw_text)
@@ -776,7 +786,14 @@ def process_snapshot(
         station_catalog=tuple(station_catalog or ()),
         matched_keywords=tuple(matched_keywords),
         required_station_ids=required_station_ids,
+        require_keyword=True,
     )
+    if quote_candidate.status != 'validated' and not metadata['keyword_prefilter_enabled']:
+        quote_candidate = select_exact_evidence_quote(
+            snapshot.raw_text, resolved_station_ids=station_resolution.station_ids,
+            station_catalog=tuple(station_catalog or ()), matched_keywords=(),
+            required_station_ids=required_station_ids, require_keyword=False,
+        )
     metadata["event_time_candidate"] = {
         "status": event_time.status,
         "event_at": event_time.event_at.isoformat() if event_time.event_at else None,

@@ -14,6 +14,12 @@ dependencies = [
     "joblib==1.6.0",
     "numpy==2.5.5",
     "scipy==1.18.1",
+    "pandas==3.1.1",
+    "threadpoolctl==3.8.0",
+    "narwhals==2.28.0",
+    "cloudpickle==3.1.2",
+    "python-dateutil==4.0.0",
+    "tzdata==2026.6",
     "redis==6.4.0",
     "uvicorn[standard]==0.54.0",
 ]
@@ -26,4 +32,4 @@ push = ["httpx[http2]>=0.28,<1", "PyJWT[crypto]>=2.10,<3"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"mooby.worker" = ["artifacts/krl_hybrid_final_v1/*.joblib", "artifacts/krl_hybrid_final_v1/*.json", "artifacts/krl_hybrid_final_v1/requirements.txt"]
+"mooby.worker" = ["artifacts/krl_hybrid_final_v1/*.joblib", "artifacts/krl_hybrid_final_v1/*.json", "artifacts/krl_hybrid_final_v1/requirements.txt", "artifacts/krl_binary_v1/*.joblib", "artifacts/krl_binary_v1/*.json", "artifacts/krl_binary_v1/*.py", "artifacts/krl_binary_v1/requirements-inference.txt", "artifacts/krl_binary_severity_v1/*.joblib", "artifacts/krl_binary_severity_v1/*.json", "artifacts/krl_binary_severity_v1/*.py", "artifacts/krl_binary_severity_v1/*.txt", "artifacts/krl_binary_severity_v1/binary/*"]

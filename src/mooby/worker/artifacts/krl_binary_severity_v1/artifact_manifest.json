@@ -1,0 +1,31 @@
+{
+  "model_version": "krl_binary_severity_v1",
+  "sha256": {
+    "inference.py": "4dcbe59e366013a9a9fb5fe594cce7c1a1560d855d8c49eb256c35d5f81fd538",
+    "metadata.json": "b5fbe3c5a45c41cb3f3fa5c5aafd9305e16db68d35699e7470c4f74c2334ec41",
+    "severity.joblib": "d2921bb76f6544d64a78e8c0221a2df645b0cea4ad2a57a9cf7b597fd1d764cf",
+    "requirements-inference.txt": "a16ce5d8525c93d61fecf827be97e86eab7b6306e065fc5debac329fd1e17fb4",
+    "binary/inference.py": "2dc28a73bc16a44a3e1f121142e0bbe7faad3696dc0d3f5c92b6eadf3002a785",
+    "binary/metadata.json": "d4bdd99c06c408b5b346b7ce8f699aa53824cfa4ee5c16bad872792ea3e58118",
+    "binary/model.joblib": "2e0555a78aa7a5130f3f331753daed90c2823e83f5b84c48d76df8fe5fccd18a",
+    "binary/requirements-inference.txt": "a16ce5d8525c93d61fecf827be97e86eab7b6306e065fc5debac329fd1e17fb4"
+  },
+  "runtime_requirements": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.6.0",
+    "threadpoolctl": "3.8.0",
+    "narwhals": "2.28.0",
+    "cloudpickle": "3.1.2",
+    "python-dateutil": "4.0.0",
+    "tzdata": "2026.6"
+  },
+  "threshold": 0.6354524185186388,
+  "training_python": "3.14.3",
+  "backend_python": "3.12",
+  "storage_label_mapping": {
+    "heavy": "severe"
+  }
+}

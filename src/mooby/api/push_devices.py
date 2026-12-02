@@ -9,12 +9,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 import psycopg
+from mooby.api.config import MAX_STATION_IDS
+from mooby.worker.apns import APNS_SERVER_URLS
 
 
 class DeviceRegistration(BaseModel):
     model_config = ConfigDict(extra='forbid')
     device_token: str = Field(min_length=2, max_length=1024, repr=False)
-    station_ids: list[str] = Field(min_length=1, max_length=30)
+    station_ids: list[str] = Field(min_length=1, max_length=MAX_STATION_IDS)
     severities: list[Literal['light', 'moderate', 'severe']] = Field(min_length=1, max_length=3)
 
     @field_validator('device_token')
@@ -66,6 +68,34 @@ def secret_digest(secret: str) -> str:
 
 def device_router(require_auth):
     router = APIRouter(prefix='/api/v1/push/devices', dependencies=[Depends(require_auth)])
+
+    @router.get('/status')
+    def push_status():
+        # No signing key access, external network probe, or device tokens exposed.
+        result = {
+            'apns_server_urls': APNS_SERVER_URLS,
+            'active_environment': os.environ.get('MOOBY_APNS_ENVIRONMENT'),
+            'registration_ready': False,
+            'registration_database': 'not_configured',
+            'delivery_verified': None,
+            'delivery_verification': 'requires_device_delivery_test',
+            'station_matching': 'any_saved_station_overlap',
+            'max_saved_stations': MAX_STATION_IDS,
+        }
+        try:
+            config = PushRegistrationSettings.from_env()
+        except ValueError:
+            return result
+        result['active_server_url'] = APNS_SERVER_URLS[config.environment]
+        try:
+            with psycopg.connect(config.database_url, connect_timeout=3,
+                                 options='-c statement_timeout=3000') as conn:
+                conn.execute('SELECT installation_id FROM notifications.devices LIMIT 0')
+            result['registration_database'] = 'available'
+            result['registration_ready'] = True
+        except psycopg.Error:
+            result['registration_database'] = 'unavailable'
+        return result
 
     def settings():
         try:

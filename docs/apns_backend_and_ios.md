@@ -1,8 +1,11 @@
 # Moobby Apple Push preparation
 
-Status: source and migration PREPARED, not deployed. No migration, new DB login,
-APNs connection, live push, or LaunchAgent activation is performed during tests.
-Existing feed, NLP publication code, model choices and Redis remain independent.
+Local deployment status: migration 019 applied, dedicated registration/sender logins
+configured, production registration enabled, and `dev.mooby.push` installed with a
+15-second schedule. `MOOBY_APNS_ENABLED=1` enables automatic dispatch. Sandbox test
+delivery was exercised separately; production device delivery is not yet verified.
+Automated tests use doubles and do not send live pushes. Existing feed, NLP model
+choices and Redis remain independent.
 
 ## Backend design
 
@@ -44,8 +47,7 @@ not sent; retention/cleanup scheduling is not enabled in this preparation packag
 - Separate least-privilege DB login DSNs. An administrator assigns the registration
   login membership in `mooby_notifications_api_dev`, sender login membership in
   `mooby_notifications_sender_dev`. Do not reuse worker, admin or read-only feed DSNs.
-- Apply migration 019; test the trigger and SQL permissions in Development before
-  enabling production. SQL has only been locally inspected/tested with doubles.
+- Apply migration 019 and verify trigger and role permissions on each deployment.
 - Install sender dependencies via `.venv/bin/python -m pip install '.[push]'` on
   the target runtime. The current local environment has the dependencies installed.
 
@@ -94,6 +96,25 @@ it with `launchctl bootstrap`. No automatic agent installation is performed.
 
 ## iOS steps
 
+### Connection status
+
+Authenticated `GET /api/v1/push/devices/status` returns both Apple server URLs,
+the active environment and registration database availability. It does not read
+the signing key or send a push. `delivery_verified: null` means this endpoint
+does not measure device delivery, even when `registration_ready` is true.
+
+- Sandbox: `https://api.sandbox.push.apple.com`
+- Production: `https://api.push.apple.com`
+
+These are provider URLs used by the backend, not iOS registration API base URLs.
+iOS uses the existing Moobby API base URL for the device endpoints. This deployment
+currently targets production; do not register sandbox tokens into it. Separate
+deployments/databases are required to serve both environments concurrently.
+Recipients must have at least one saved station overlapping an event's affected
+stations, and an enabled severity preference. The sender rechecks current saved
+stations before dispatch, including after route changes. No station match means
+no delivery. This is station overlap, not direction or route-topology inference.
+
 1. In Xcode Signing & Capabilities enable **Push Notifications** for the correct
    App ID and provisioning profile. SwiftUI apps can bridge an AppDelegate using
    `@UIApplicationDelegateAdaptor`. Do not enable background modes solely to receive
@@ -126,6 +147,7 @@ Content-Type: application/json
 ```
 
 The body does NOT choose environment or topic; backend config determines those.
+`station_ids` accepts 1–100 stations, matching the normal/mock feed route limit.
 Success: `{"installation_id":"...","status":"registered"}`. PUT again when token
 or preferences change. Preferences replace the old arrays. There must be at least
 one station and severity. Send DELETE to disable, rather than empty arrays.

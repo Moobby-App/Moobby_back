@@ -128,7 +128,7 @@ class StagedConnection:
             write = {'rowcount': cursor.rowcount}
             if stage == 'insert_event_version':
                 # Bind positions are the existing persist_draft_event contract.
-                write.update(event_id=params[0], run_id=params[3],
+                write.update(event_id=params[0], run_id=params[4],
                              input_version=params[-1], vector=params[-2],
                              publication_literals=(
                                  "'verified', 'published', transaction_timestamp(), transaction_timestamp()"
@@ -266,7 +266,9 @@ def smoke_one(conn, snapshot_id, *, expected_database, expected_session_user, ch
     conn = StagedConnection(conn)
     pipeline = 'development-rollback-smoke-' + str(uuid4())
     owner = 'rollback-smoke-' + str(uuid4())
-    event_id = uuid5(NAMESPACE_URL, f'mooby-event-draft:{snapshot_id}:{pipeline}')
+    from mooby.worker.source_identity import source_event_id
+    smoke_url = f'https://example.invalid/moobby-rollback-smoke/{pipeline}'
+    event_id = source_event_id(smoke_url)
 
     def exercise():
         conn.stage = 'check_database_session_identity'
@@ -287,7 +289,10 @@ def smoke_one(conn, snapshot_id, *, expected_database, expected_session_user, ch
         # Only the in-memory NLP input is time-simulated. Enqueue still reads the
         # immutable source captured_at and uses the normal dispatcher SQL.
         lookback = max(1, math.ceil((now - original.captured_at).total_seconds()) + 60)
-        snapshot = replace(original, published_at=now - timedelta(minutes=1), captured_at=now)
+        # Isolated in-memory link prevents a rollback test from resolving a real
+        # historical source event. No collector row or live URL is changed.
+        snapshot = replace(original, published_at=now - timedelta(minutes=1), captured_at=now,
+                           canonical_url=smoke_url)
         classifier = ClassifierAdapter.load()
         require(all(m['status'] == 'loaded' for m in classifier.artifact_manifest.values()),
                 'real_classifier_unavailable')

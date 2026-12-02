@@ -1,5 +1,8 @@
 # Final KRL Hybrid TF-IDF v1.0 integration
 
+Historical deployment documentation. The active model was superseded by
+`krl_binary_severity_v1`; see [current deployment](binary_severity_v1.md).
+
 ## Active implementation
 
 `src/mooby/worker/classifier.py` loads ONLY the packaged final `stage1.joblib` and

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid5
@@ -11,6 +11,7 @@ from psycopg import Connection
 
 from mooby.worker.embedding import EventEmbedding
 from mooby.worker.event_fields import validate_exact_evidence_quote
+from mooby.worker.source_identity import canonical_post_url, source_event_id
 
 
 @dataclass(frozen=True)
@@ -46,12 +47,43 @@ class DraftEvent:
     validator_version: str
 
 
+@dataclass(frozen=True)
+class PublicationPlan:
+    draft: DraftEvent
+    version: int
+    create_version: bool
+    freshness_anchor: datetime
+
+
+def publication_signature(draft):
+    return {key: getattr(draft, key) for key in (
+        'raw_text', 'severity', 'event_kind', 'station_id', 'line_id',
+        'start_station_id', 'end_station_id', 'direction', 'path_id', 'path_version')}
+
+
+def prepare_publication(conn, draft):
+    """Resolve historical IDs and serialize same-link writers in caller transaction."""
+    row = conn.execute('SELECT * FROM nlp.resolve_source_event(%s)',
+                       (canonical_post_url(draft.canonical_url),)).fetchone()
+    if row is None:
+        return PublicationPlan(replace(draft, event_id=source_event_id(draft.canonical_url)),
+                               1, True, draft.source_published_at)
+    existing = replace(draft, event_id=row['event_id'])
+    # A repeat may attach provenance, but must not republish a withdrawn/rejected event.
+    changed = row['signature'] != publication_signature(draft)
+    permitted = row['verification_status'] == 'verified' and row['publication_status'] == 'published'
+    create = changed and permitted
+    return PublicationPlan(existing, row['event_version'] + int(create), create,
+                           row['freshness_anchor'])
+
+
 def persist_draft_event(
     conn: Connection[Any],
     *,
     draft: DraftEvent,
     run_id: UUID,
     embedding: EventEmbedding,
+    plan: PublicationPlan,
 ) -> None:
     """Publish a new accepted draft in the caller's queue/run transaction.
 
@@ -73,57 +105,61 @@ def persist_draft_event(
     ):
         raise ValueError("evidence quote offsets do not match source text")
 
-    conn.execute(
-        "INSERT INTO nlp.events (event_id) VALUES (%s) ON CONFLICT (event_id) DO NOTHING",
-        (draft.event_id,),
-    )
-    conn.execute(
-        """
-        INSERT INTO nlp.event_versions (
-            event_id, event_version, source_snapshot_id, pipeline_version,
-            processing_run_id, event_kind, line_id, station_id,
-            start_station_id, end_station_id, direction, path_id, path_version,
-            event_at, event_time_raw_phrase, event_time_method,
-            event_time_certainty, severity, title, summary, original_text,
-            verification_status, publication_status, verified_at, published_at,
-            embedding, embedding_input_version
+    draft = plan.draft
+    if plan.create_version:
+        conn.execute(
+            "INSERT INTO nlp.events (event_id) VALUES (%s) ON CONFLICT (event_id) DO NOTHING",
+            (draft.event_id,),
         )
-        VALUES (
-            %s, 1, %s, %s,
-            %s, %s, %s,
-            %s, %s, %s, %s, %s,
-            %s, %s, %s, %s, %s,
-            %s, %s, %s, %s,
-            'verified', 'published', transaction_timestamp(), transaction_timestamp(),
-            %s, %s
+        conn.execute(
+            """
+            INSERT INTO nlp.event_versions (
+                event_id, event_version, source_snapshot_id, pipeline_version,
+                processing_run_id, event_kind, line_id, station_id,
+                start_station_id, end_station_id, direction, path_id, path_version,
+                event_at, event_time_raw_phrase, event_time_method,
+                event_time_certainty, severity, title, summary, original_text,
+                verification_status, publication_status, verified_at, published_at,
+                freshness_anchor_at, embedding, embedding_input_version
+            )
+            VALUES (
+                %s, %s, %s, %s,
+                %s, %s, %s,
+                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s,
+                'verified', 'published', transaction_timestamp(), transaction_timestamp(),
+                %s, %s, %s
+            )
+            ON CONFLICT DO NOTHING
+            """,
+            (
+                draft.event_id,
+                plan.version,
+                draft.source_snapshot_id,
+                draft.pipeline_version,
+                run_id,
+                draft.event_kind,
+                draft.line_id,
+                draft.station_id,
+                draft.start_station_id,
+                draft.end_station_id,
+                draft.direction,
+                draft.path_id,
+                draft.path_version,
+                draft.event_at,
+                draft.event_time_raw_phrase,
+                draft.event_time_method,
+                draft.event_time_certainty,
+                draft.severity,
+                draft.title,
+                draft.summary,
+                draft.raw_text,
+                plan.freshness_anchor,
+                embedding.pgvector(),
+                embedding.input_version,
+            ),
         )
-        ON CONFLICT DO NOTHING
-        """,
-        (
-            draft.event_id,
-            draft.source_snapshot_id,
-            draft.pipeline_version,
-            run_id,
-            draft.event_kind,
-            draft.line_id,
-            draft.station_id,
-            draft.start_station_id,
-            draft.end_station_id,
-            draft.direction,
-            draft.path_id,
-            draft.path_version,
-            draft.event_at,
-            draft.event_time_raw_phrase,
-            draft.event_time_method,
-            draft.event_time_certainty,
-            draft.severity,
-            draft.title,
-            draft.summary,
-            draft.raw_text,
-            embedding.pgvector(),
-            embedding.input_version,
-        ),
-    )
     conn.execute(
         """
         INSERT INTO nlp.event_sources (
@@ -132,11 +168,12 @@ def persist_draft_event(
             canonical_url, source_digest, source_published_at,
             source_published_at_basis, captured_at
         )
-        VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (event_id, event_version, source_snapshot_id) DO NOTHING
         """,
         (
             draft.event_id,
+            plan.version,
             draft.source_snapshot_id,
             draft.raw_content_id,
             draft.pipeline_version,
@@ -157,7 +194,7 @@ def persist_draft_event(
             evidence_quote, quote_start_char, quote_end_char,
             validator_version, exact_match_validated_at
         )
-        VALUES (%s, %s, 1, %s, %s, %s, %s, %s, clock_timestamp())
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, clock_timestamp())
         ON CONFLICT (evidence_id) DO NOTHING
         """,
         (
@@ -166,6 +203,7 @@ def persist_draft_event(
                 f"event-evidence:{draft.source_snapshot_id}:{draft.validator_version}",
             ),
             draft.event_id,
+            plan.version,
             draft.source_snapshot_id,
             draft.evidence_quote,
             draft.quote_start_char,

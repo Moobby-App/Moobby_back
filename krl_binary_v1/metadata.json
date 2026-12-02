@@ -1,0 +1,91 @@
+{
+  "model_version": "krl_binary_v1",
+  "task": "binary_disruption",
+  "severity": false,
+  "threshold": 0.6354524185186388,
+  "threshold_source": "OOF seed 42, target precision 0.95",
+  "label_1": "tentang_krl_commuter_line == ya dan ada_dampak_perjalanan == ya",
+  "label_0": "selain label 1",
+  "train_rows": 1327,
+  "python": "3.14.3",
+  "dependencies": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.6.0",
+    "threadpoolctl": "3.8.0",
+    "narwhals": "2.28.0",
+    "cloudpickle": "3.1.2",
+    "python-dateutil": "4.0.0",
+    "tzdata": "2026.6"
+  },
+  "logistic_regression": {
+    "C": 3,
+    "class_weight": {
+      "0": 2,
+      "1": 1
+    },
+    "dual": false,
+    "fit_intercept": true,
+    "intercept_scaling": 1,
+    "l1_ratio": 0.0,
+    "max_iter": 1000,
+    "n_jobs": null,
+    "penalty": "deprecated",
+    "random_state": 42,
+    "solver": "lbfgs",
+    "tol": 0.0001,
+    "verbose": 0,
+    "warm_start": false
+  },
+  "tfidf": {
+    "word": {
+      "ngram_range": [
+        1,
+        3
+      ],
+      "analyzer": "word",
+      "min_df": 1,
+      "sublinear_tf": false
+    },
+    "char": {
+      "ngram_range": [
+        3,
+        6
+      ],
+      "analyzer": "char",
+      "min_df": 1,
+      "sublinear_tf": false
+    }
+  },
+  "veto": "N dari Bagian 9",
+  "evaluation": {
+    "Semua test": {
+      "n": 266,
+      "TP": 113,
+      "FP": 2,
+      "FN": 26,
+      "TN": 125
+    },
+    "Teks kurang mirip train": {
+      "n": 182,
+      "TP": 67,
+      "FP": 2,
+      "FN": 26,
+      "TN": 87
+    },
+    "Teks mirip train": {
+      "n": 84,
+      "TP": 46,
+      "FP": 0,
+      "FN": 0,
+      "TN": 38
+    }
+  },
+  "limitations": [
+    "Test lama mirip train",
+    "Veto terpapar seluruh data",
+    "Skor belum terkalibrasi"
+  ]
+}

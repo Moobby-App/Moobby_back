@@ -180,6 +180,7 @@ def select_exact_evidence_quote(
     station_catalog: Sequence[Any],
     matched_keywords: Sequence[str],
     required_station_ids: Sequence[str] | None = None,
+    require_keyword: bool = True,
 ) -> EvidenceQuoteCandidate:
     """Select one original sentence containing a resolved station and keyword.
 
@@ -189,7 +190,7 @@ def select_exact_evidence_quote(
     """
     if not isinstance(raw_text, str) or not raw_text.strip():
         return EvidenceQuoteCandidate(None, "unresolved", None, None)
-    if not resolved_station_ids or not matched_keywords:
+    if not resolved_station_ids or (require_keyword and not matched_keywords):
         return EvidenceQuoteCandidate(None, "unresolved", None, None)
 
     allowed_station_ids = set(
@@ -218,7 +219,7 @@ def select_exact_evidence_quote(
     if required_name_groups is not None and any(not group for group in required_name_groups):
         return EvidenceQuoteCandidate(None, "unresolved", None, None)
 
-    keyword_values = tuple(_normalize_for_matching(value) for value in matched_keywords)
+    keyword_values = tuple(_normalize_for_matching(value) for value in matched_keywords) if require_keyword else ()
     candidates: list[str] = []
     start = 0
     for separator in re.finditer(r"(?<!Univ)[.!?…\n]+", raw_text, re.IGNORECASE):
@@ -284,7 +285,7 @@ def _append_matching_sentence(
             )
             for names in required_name_groups
         )
-    keyword_found = any(
+    keyword_found = not matched_keywords or any(
         _contains_keyword(normalized, keyword) for keyword in matched_keywords
     )
     if station_found and keyword_found:

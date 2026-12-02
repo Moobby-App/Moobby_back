@@ -1,0 +1,25 @@
+{
+  "model_version": "krl_binary_v1",
+  "sha256": {
+    "model.joblib": "2e0555a78aa7a5130f3f331753daed90c2823e83f5b84c48d76df8fe5fccd18a",
+    "metadata.json": "d4bdd99c06c408b5b346b7ce8f699aa53824cfa4ee5c16bad872792ea3e58118",
+    "requirements-inference.txt": "a16ce5d8525c93d61fecf827be97e86eab7b6306e065fc5debac329fd1e17fb4",
+    "inference.py": "2dc28a73bc16a44a3e1f121142e0bbe7faad3696dc0d3f5c92b6eadf3002a785"
+  },
+  "runtime_requirements": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.6.0",
+    "threadpoolctl": "3.8.0",
+    "narwhals": "2.28.0",
+    "cloudpickle": "3.1.2",
+    "python-dateutil": "4.0.0",
+    "tzdata": "2026.6"
+  },
+  "training_python": "3.14.3",
+  "backend_python": "3.12",
+  "score_is_calibrated": false,
+  "threshold": 0.6354524185186388
+}

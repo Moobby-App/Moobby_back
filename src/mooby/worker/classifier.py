@@ -1,4 +1,4 @@
-"""Final Hybrid TF-IDF v1.0; no probability conversion or old-model fallback."""
+"""Validated active model adapter; stable labels, no implicit model fallback."""
 from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
@@ -39,6 +39,9 @@ class ModelPrediction:
     model_version: str
     artifact_sha256: str
     model_label: str | None = None
+    raw_score: float | None = None
+    decision_threshold: float | None = None
+    veto_applied: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,9 @@ class ClassifierAdapter:
         try:
             manifest = json.loads((directory / 'artifact_manifest.json').read_text())
             metadata = json.loads((directory / 'metadata.json').read_text())
+            if metadata.get('model_version') == 'krl_binary_severity_v1':
+                from .binary_severity_classifier import BinarySeverityAdapter
+                return BinarySeverityAdapter.load(directory)
             if metadata['model_version'] != '1.0' or set(metadata['labels']) != FINAL_LABELS:
                 raise ValueError('unsupported model metadata')
             version = 'krl_hybrid_final_v1.0'

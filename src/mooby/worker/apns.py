@@ -12,6 +12,10 @@ import re
 import time
 from uuid import UUID
 
+APNS_SERVER_URLS = {
+    'sandbox': 'https://api.sandbox.push.apple.com',
+    'production': 'https://api.push.apple.com',
+}
 
 @dataclass(frozen=True)
 class APNsSettings:
@@ -42,7 +46,7 @@ class APNsSettings:
 
     @property
     def host(self):
-        return 'https://api.sandbox.push.apple.com' if self.environment=='sandbox' else 'https://api.push.apple.com'
+        return APNS_SERVER_URLS[self.environment]
 
 
 def notification_payload(*, event_id: UUID, severity: str, title: str,
@@ -66,6 +70,8 @@ class SendResult:
     status: str  # accepted, retry, invalid_device, rejected, expired
     retry_after_seconds: int = 0
     invalid_since: float | None = None
+    apns_reason: str | None = None
+    http_status: int | None = None
 
 
 class APNsClient:
@@ -131,7 +137,9 @@ class APNsClient:
             except ValueError:
                 delay=30
             return SendResult('retry',delay)
-        return SendResult('rejected')
+        # Apple reasons are short identifiers, never include arbitrary response text.
+        safe_reason = reason if isinstance(reason,str) and re.fullmatch(r'[A-Za-z]{1,80}',reason) else 'UnknownReason'
+        return SendResult('rejected', apns_reason=safe_reason, http_status=response.status_code)
 
     def close(self):
         self.client.close()

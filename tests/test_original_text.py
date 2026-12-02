@@ -52,7 +52,7 @@ class OriginalTextTests(unittest.TestCase):
         conn = self.fixture.finish(outcome)
         sql, params = next(c for c in conn.calls if 'INSERT INTO nlp.event_versions' in c[0])
         self.assertIn('original_text', sql)
-        self.assertEqual(params[-3], self.original)
+        self.assertEqual(params[-4], self.original)
         self.assertEqual(params[-1], fixtures.TEST_EMBEDDING.input_version)
         self.assertEqual(sql.count('%s'), len(params))
 

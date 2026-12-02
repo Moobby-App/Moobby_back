@@ -18,6 +18,7 @@ from test_automatic_publication import NOW, RecordingConnection, TEST_EMBEDDING
 from mooby.worker.queue import finish_attempt
 
 ROOT = Path(__file__).resolve().parents[1]
+HYBRID_DIR = ROOT / "src/mooby/worker/artifacts/krl_hybrid_final_v1"
 TEXTS = [
     'KRL lancar hari ini, selamat pagi!',
     'KRL di Stasiun Serpong terlambat 10 menit karena antre masuk stasiun.',
@@ -32,7 +33,7 @@ TEXTS = [
 class HybridClassifierTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.classifier = ClassifierAdapter.load()
+        cls.classifier = ClassifierAdapter.load(HYBRID_DIR)
 
     def test_all_final_stages_loaded_and_no_probabilities(self):
         self.assertTrue(all(v['status']=='loaded' for v in self.classifier.artifact_manifest.values()))
@@ -73,7 +74,7 @@ class HybridClassifierTests(unittest.TestCase):
 
     def test_joblib_load_only_twice_and_never_in_inference(self):
         with patch('joblib.load',wraps=joblib.load) as loader:
-            adapter=ClassifierAdapter.load()
+            adapter=ClassifierAdapter.load(HYBRID_DIR)
             self.assertEqual(loader.call_count,2)
             adapter.predict_many(TEXTS)
             adapter.predict_many(TEXTS)
@@ -90,7 +91,7 @@ class HybridClassifierTests(unittest.TestCase):
 
     def test_corruption_rejected_without_fallback_or_deserialization(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path=Path(tmp)/'model';shutil.copytree(ACTIVE_CLASSIFIER_ARTIFACT_DIR,path)
+            path=Path(tmp)/'model';shutil.copytree(HYBRID_DIR,path)
             (path/'stage2.joblib').write_bytes(b'corrupt')
             with patch('joblib.load',side_effect=AssertionError('no deserialize')):
                 adapter=ClassifierAdapter.load(path)
@@ -99,7 +100,7 @@ class HybridClassifierTests(unittest.TestCase):
 
     def test_wrong_runtime_dependency_is_rejected(self):
         with patch('mooby.worker.classifier.importlib.metadata.version',return_value='mismatch'):
-            adapter=ClassifierAdapter.load()
+            adapter=ClassifierAdapter.load(HYBRID_DIR)
         self.assertEqual(adapter.artifact_manifest['relevance']['error_type'],'RuntimeError')
 
 
@@ -108,7 +109,7 @@ class HybridWorkerIntegrationTests(unittest.TestCase):
         fixture=publication_fixture.AutomaticPublicationTests();fixture.setUp()
         self.snapshot=fixture.snapshot
         self.catalog=fixture.catalog
-        self.classifier=ClassifierAdapter.load()
+        self.classifier=ClassifierAdapter.load(HYBRID_DIR)
 
     def test_worker_receives_original_case_and_stores_severe_without_probabilities(self):
         text='  KRL mengalami GANGGUAN akibat TABRAKAN di Stasiun Bogor, jalur ditutup total dan perjalanan dibatalkan 😭  '

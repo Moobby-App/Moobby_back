@@ -68,6 +68,8 @@ class RecordingConnection:
         return self
 
     def fetchone(self):
+        if 'nlp.resolve_source_event' in self.calls[-1][0]:
+            return None
         return {'source_snapshot_id': 'claimed'} if self.lease else None
 
 
@@ -106,7 +108,7 @@ class AutomaticPublicationTests(unittest.TestCase):
         conn = self.finish(outcome)
         sql, params = next(c for c in conn.calls if 'INSERT INTO nlp.event_versions' in c[0])
         self.assertEqual(sql.count('%s'), len(params))
-        self.assertEqual(params[-3], outcome.draft_event.raw_text)
+        self.assertEqual(params[-4], outcome.draft_event.raw_text)
         normalized = ' '.join(sql.split())
         self.assertIn('verification_status, publication_status, verified_at, published_at', normalized)
         self.assertIn("'verified', 'published', transaction_timestamp(), transaction_timestamp()", normalized)

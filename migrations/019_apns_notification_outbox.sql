@@ -41,7 +41,7 @@ CREATE TABLE notifications.devices (
         AND length(device_token) BETWEEN 2 AND 1024 AND length(device_token)%2=0),
     environment text NOT NULL CHECK(environment IN ('sandbox','production')),
     topic text NOT NULL,
-    station_ids text[] NOT NULL CHECK(cardinality(station_ids) BETWEEN 1 AND 30),
+    station_ids text[] NOT NULL CHECK(cardinality(station_ids) BETWEEN 1 AND 100),
     severities text[] NOT NULL CHECK(cardinality(severities) BETWEEN 1 AND 3
         AND severities <@ ARRAY['light','moderate','severe']::text[]),
     created_at timestamptz NOT NULL DEFAULT transaction_timestamp(),

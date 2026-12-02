@@ -79,12 +79,20 @@ def claim(conn, *, environment: str, topic: str):
               AND q.next_attempt_at<=transaction_timestamp()
               AND (q.lease_until IS NULL OR q.lease_until<=transaction_timestamp())
               AND q.expires_at>transaction_timestamp() AND d.disabled_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM notifications.deliveries recent
+                  WHERE recent.installation_id=q.installation_id
+                    AND recent.notification_id<>q.notification_id
+                    AND ((recent.status='accepted'
+                          AND recent.accepted_at>transaction_timestamp()-interval '5 minutes')
+                      OR (recent.status='sending' AND recent.lease_until>transaction_timestamp()))
+              )
               AND d.environment=q.environment AND d.topic=q.topic
               AND (q.payload->>'severity')=ANY(d.severities)
               AND EXISTS (SELECT 1 FROM app_api.published_disruptions v
                   WHERE v.public_event_id=q.event_id AND v.affected_station_ids && d.station_ids
                     AND v.freshness_anchor_at + ({TTL_SQL}) > transaction_timestamp())
-            ORDER BY q.next_attempt_at,q.notification_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED
+            ORDER BY q.next_attempt_at,q.notification_id LIMIT 1 FOR UPDATE OF q,d SKIP LOCKED
         )
         UPDATE notifications.deliveries q SET status='sending', attempts=attempts+1,
             lease_until=transaction_timestamp()+interval '60 seconds', claim_token=%s

@@ -71,7 +71,7 @@ def main() -> None:
     with single_instance(PROJECT_ROOT / '.local/worker/instance.lock'):
         classifier, _ = _process_runtime()
         if any(stage['status'] != 'loaded' for stage in classifier.artifact_manifest.values()):
-            raise ModelArtifactError('final Hybrid TF-IDF model unavailable')
+            raise ModelArtifactError('active classifier model unavailable')
         emit('worker_started')
         _poll(args, database_url)
 

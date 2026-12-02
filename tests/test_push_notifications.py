@@ -21,6 +21,30 @@ from test_request_observability import ENV, TOKEN
 
 
 class DeviceApiTests(unittest.TestCase):
+    def test_status_requires_authentication(self):
+        self.assertEqual(self.client.get('/api/v1/push/devices/status').status_code,401)
+        self.network.assert_not_called()
+
+    def test_status_reports_both_hosts_without_claiming_delivery(self):
+        self.mock_connection(None)
+        response=self.client.get('/api/v1/push/devices/status',headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        result=response.json()
+        self.assertTrue(result['registration_ready'])
+        self.assertEqual(result['active_environment'],'sandbox')
+        self.assertEqual(result['apns_server_urls']['production'],'https://api.push.apple.com')
+        self.assertIsNone(result['delivery_verified'])
+        self.assertNotIn('NOT_USED',response.text)
+
+    def test_subscription_accepts_full_39_station_route_and_100_not_101(self):
+        for count in (39,100):
+            registration=DeviceRegistration(device_token='ab'*32,
+                station_ids=[f'open-krl:S{i}' for i in range(count)],severities=['light'])
+            self.assertEqual(len(registration.station_ids),count)
+        with self.assertRaises(ValidationError):
+            DeviceRegistration(device_token='ab'*32,
+                station_ids=[f'open-krl:S{i}' for i in range(101)],severities=['light'])
+
     def setUp(self):
         self.env=patch.dict('os.environ',{**ENV,'MOOBY_PUSH_REGISTRATION_ENABLED':'1',
             'MOOBY_PUSH_API_DATABASE_URL':'postgresql://NOT_USED',
@@ -120,6 +144,12 @@ class APNsTransportTests(unittest.TestCase):
         self.assertEqual(request.headers['apns-id'],str(self.notification))
         self.assertNotIn('original_text',json.loads(request.content))
 
+    def test_production_uses_production_host(self):
+        client=self.client()
+        client.settings=APNsSettings('A'*10,'B'*10,'id.moobby.app','production',Path('/unused.p8'))
+        self.assertEqual(self.send(client).status,'accepted')
+        self.assertEqual(self.requests[0].url.host,'api.push.apple.com')
+
     def test_expired_push_is_never_sent(self):
         self.assertEqual(self.send(self.client(),datetime.now(timezone.utc)-timedelta(seconds=1)).status,'expired')
         self.assertEqual(self.requests,[])
@@ -128,6 +158,10 @@ class APNsTransportTests(unittest.TestCase):
         self.assertEqual(self.send(self.client(429,headers={'retry-after':'60'})),SendResult('retry',60))
         self.assertEqual(self.send(self.client(503)).status,'retry')
         self.assertEqual(self.send(self.client(403,{'reason':'InvalidProviderToken'})).status,'rejected')
+        rejected=self.send(self.client(403,{'reason':'InvalidProviderToken'}))
+        self.assertEqual(rejected.apns_reason,'InvalidProviderToken')
+        self.assertEqual(rejected.http_status,403)
+        self.assertEqual(self.send(self.client(403,{'reason':'private token / unsafe'})).apns_reason,'UnknownReason')
         self.assertEqual(self.send(self.client(400,{'reason':'BadDeviceToken'})).status,'invalid_device')
         self.assertEqual(self.send(self.client(410,{'reason':'Unregistered','timestamp':100000})),
                          SendResult('invalid_device',invalid_since=100))
@@ -179,7 +213,29 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(fan_out(conn,environment='sandbox',topic='id.moobby.app'),1)
         self.assertIn('FOR UPDATE OF o SKIP LOCKED',conn.execute.call_args_list[0].args[0])
         self.assertIn('station_ids && %s::text[]',conn.execute.call_args_list[1].args[0])
+        self.assertEqual(conn.execute.call_args_list[1].args[1],
+            ('sandbox','id.moobby.app',row['created_at'],['open-krl:SRP'],'light'))
         self.assertIn('ON CONFLICT(event_id,installation_id) DO NOTHING',conn.execute.call_args_list[2].args[0])
+
+    def test_no_matching_subscribers_creates_no_delivery(self):
+        row={'event_id':uuid4(),'title':'KRL','summary':'Gangguan','severity':'light',
+             'affected_station_ids':['open-krl:BOO'],'created_at':datetime.now(timezone.utc),
+             'expires_at':datetime.now(timezone.utc)+timedelta(minutes=30)}
+        conn=MagicMock()
+        conn.execute.side_effect=[SimpleNamespace(fetchall=lambda:[row]),
+            SimpleNamespace(fetchall=lambda:[]),None]
+        fan_out(conn,environment='sandbox',topic='id.moobby.app')
+        self.assertFalse(any('INSERT INTO notifications.deliveries' in call.args[0]
+                             for call in conn.execute.call_args_list))
+
+    def test_dispatch_rechecks_current_station_preferences(self):
+        from mooby.worker.push_sender import claim
+        conn=MagicMock(); conn.execute.return_value.fetchone.return_value=None
+        self.assertIsNone(claim(conn,environment='sandbox',topic='id.moobby.app'))
+        sql=conn.execute.call_args.args[0]
+        self.assertIn('v.affected_station_ids && d.station_ids',sql)
+        self.assertIn('d.disabled_at IS NULL',sql)
+        self.assertIn('d.environment=q.environment AND d.topic=q.topic',sql)
 
     def test_stale_claim_cannot_disable_new_device_token(self):
         conn=MagicMock(); conn.execute.return_value.fetchone.return_value=None

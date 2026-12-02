@@ -6,7 +6,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from mooby.worker.embedding import EventEmbedding
-from mooby.worker.event_persistence import DraftEvent, persist_draft_event
+from mooby.worker.event_persistence import DraftEvent, persist_draft_event, prepare_publication
 
 CLAIM_BATCH_SQL = """
 WITH picked AS (
@@ -252,6 +252,21 @@ def finish_attempt(
         if claimed is None:
             raise RuntimeError("Lease expired or this worker no longer owns the item")
 
+        publication_plan = None
+        if draft_event is not None:
+            publication_plan = prepare_publication(conn, draft_event)
+            result_metadata = dict(result_metadata or {})
+            result_metadata['source_identity_resolution'] = {
+                'event_id': str(publication_plan.draft.event_id),
+                'event_version': publication_plan.version,
+                'new_event_version': publication_plan.create_version,
+                'method': 'canonical-source-url-v1',
+            }
+            result_metadata['event_draft_persistence'] = {
+                **result_metadata.get('event_draft_persistence', {}),
+                'event_id': str(publication_plan.draft.event_id),
+            }
+
         conn.execute(
             """
             INSERT INTO nlp.processing_runs (
@@ -295,7 +310,8 @@ def finish_attempt(
         )
 
         if draft_event is not None:
-            persist_draft_event(conn, draft=draft_event, run_id=run_id, embedding=event_embedding)
+            persist_draft_event(conn, draft=draft_event, run_id=run_id,
+                                embedding=event_embedding, plan=publication_plan)
 
         if note_type is not None:
             conn.execute(
