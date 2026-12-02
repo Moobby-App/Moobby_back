@@ -202,3 +202,11 @@ The active KRL classifier uses `krl_binary_severity_v1`, with the supplied binar
 threshold/veto and a separate severity model. See
 [deployment and refresh](docs/binary_severity_v1.md).
 Model output `heavy` is mapped to the existing database/API `severe` label.
+
+## Container NLP untuk perpindahan
+
+Worker database-ke-database tersedia sebagai container mandiri Linux/amd64,
+dengan classifier dan embedding offline. Paket image lokal, checksum, contoh
+environment tanpa credential, serta cara build/load/preflight/batch ada di
+[panduan container portabel](ops/containers/README.md). Pemilihan penyedia dan
+deployment cloud ditunda; pembuatan paket tidak mengaktifkan jadwal baru.
